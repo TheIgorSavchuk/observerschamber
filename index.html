@@ -243,7 +243,13 @@
             );
             item.append(trigger);
             list.append(item);
-            rows.push({ item, title: normalize(thought.title), month });
+            rows.push({
+              item,
+              title: normalize(thought.title),
+              month,
+              trigger,
+              thought,
+            });
           });
 
         let activeMonth = "";
@@ -327,6 +333,926 @@
           applyFilter();
           searchInput.focus();
         });
+
+        const initBrain = () => {
+          const canvas = document.getElementById("brain-canvas");
+          if (!canvas) return;
+
+          const view = canvas.closest(".brain-view");
+          if (typeof Path2D === "undefined") {
+            if (view) view.hidden = true;
+            return;
+          }
+
+          const ctx = canvas.getContext ? canvas.getContext("2d") : null;
+          if (!ctx) {
+            if (view) view.hidden = true;
+            return;
+          }
+
+          if (!thoughts.length) {
+            if (view) view.hidden = true;
+            return;
+          }
+
+          const reducedQuery =
+            typeof window.matchMedia === "function"
+              ? window.matchMedia("(prefers-reduced-motion: reduce)")
+              : null;
+
+          const W = 1000;
+          const H = 540;
+
+          const outline = new Path2D(`
+            M 78 276
+            C 62 218 92 151 158 107
+            C 232 58 349 42 467 51
+            C 591 61 705 96 793 158
+            C 861 207 906 266 910 320
+            C 913 350 896 369 871 372
+            C 883 400 881 431 860 454
+            C 832 484 787 488 755 467
+            C 728 449 718 419 719 391
+            C 674 414 619 427 558 427
+            C 489 427 418 410 356 384
+            C 291 357 233 336 177 326
+            C 130 317 92 303 78 276
+            Z
+          `);
+
+          const mulberry32 = (seed) => () => {
+            seed |= 0;
+            seed = (seed + 0x6d2b79f5) | 0;
+            let value = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+            value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
+            return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+          };
+
+          const hashString = (value) => {
+            let hash = 2166136261;
+            for (let i = 0; i < value.length; i += 1) {
+              hash ^= value.charCodeAt(i);
+              hash = Math.imul(hash, 16777619);
+            }
+            return hash >>> 0;
+          };
+
+          const random = mulberry32(0x51f15e);
+          const candidates = [];
+
+          ctx.save();
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          for (let i = 0; i < 1600; i += 1) {
+            const x = 50 + random() * 900;
+            const y = 50 + random() * 440;
+            if (ctx.isPointInPath(outline, x, y)) candidates.push({ x, y });
+          }
+          ctx.restore();
+
+          const picked = [];
+          const centre = { x: 500, y: 280 };
+          let first = candidates[0];
+          let firstDistance = Infinity;
+
+          candidates.forEach((point) => {
+            const distance =
+              (point.x - centre.x) ** 2 + (point.y - centre.y) ** 2;
+            if (distance < firstDistance) {
+              firstDistance = distance;
+              first = point;
+            }
+          });
+
+          if (!first) return;
+          picked.push(first);
+
+          while (
+            picked.length < thoughts.length &&
+            picked.length < candidates.length
+          ) {
+            let best = null;
+            let bestDistance = -1;
+
+            candidates.forEach((point) => {
+              if (picked.includes(point)) return;
+
+              let closest = Infinity;
+              picked.forEach((used) => {
+                const distance =
+                  (point.x - used.x) ** 2 + (point.y - used.y) ** 2;
+                if (distance < closest) closest = distance;
+              });
+
+              if (closest > bestDistance) {
+                bestDistance = closest;
+                best = point;
+              }
+            });
+
+            if (!best) break;
+            picked.push(best);
+          }
+
+          const ordered = [...picked].sort((a, b) => a.x - b.x);
+          const sortedThoughts = [...thoughts].sort((a, b) =>
+            (b.date || "").localeCompare(a.date || ""),
+          );
+
+          const nodes = sortedThoughts.map((thought, index) => {
+            const position = ordered[index % ordered.length];
+            const recency =
+              1 - index / Math.max(1, sortedThoughts.length - 1);
+            const hash = hashString(thought.title);
+            const row = rows.find((entry) => entry.thought === thought);
+
+            return {
+              x: position.x,
+              y: position.y,
+              title: thought.title,
+              date: thought.date || "",
+              thought,
+              trigger: row ? row.trigger : null,
+              phase: ((hash % 1000) / 1000) * Math.PI * 2,
+              drift: 0.18 + (hash % 6) * 0.022,
+              hue: (index * 137.508 + (hash % 46)) % 360,
+              hueSpeed: 4 + (hash % 7) * 1.1,
+              alpha: 0.52 + recency * 0.3,
+              radius: 1.3 + recency * 0.9,
+              glow: recency,
+              screen: { x: 0, y: 0 },
+            };
+          });
+
+          const edgeKeys = new Set();
+          const edges = [];
+
+          const addEdge = (a, b, weight) => {
+            if (a === b) return;
+            const key = a < b ? `${a}:${b}` : `${b}:${a}`;
+            if (edgeKeys.has(key)) return;
+            edgeKeys.add(key);
+            edges.push({ a, b, weight });
+          };
+
+          const distanceBetween = (a, b) =>
+            (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
+
+          const inTree = new Set([0]);
+
+          while (inTree.size < nodes.length) {
+            let bestA = -1;
+            let bestB = -1;
+            let bestDistance = Infinity;
+
+            inTree.forEach((a) => {
+              nodes.forEach((node, b) => {
+                if (inTree.has(b)) return;
+                const distance = distanceBetween(nodes[a], node);
+                if (distance < bestDistance) {
+                  bestDistance = distance;
+                  bestA = a;
+                  bestB = b;
+                }
+              });
+            });
+
+            if (bestB < 0) break;
+            addEdge(bestA, bestB, 1);
+            inTree.add(bestB);
+          }
+
+          nodes.forEach((node, index) => {
+            let nearest = -1;
+            let nearestDistance = Infinity;
+
+            nodes.forEach((other, otherIndex) => {
+              if (index === otherIndex) return;
+              const distance = distanceBetween(node, other);
+              if (distance < nearestDistance) {
+                nearestDistance = distance;
+                nearest = otherIndex;
+              }
+            });
+
+            if (nearest >= 0) addEdge(index, nearest, 0.65);
+          });
+
+          const links = nodes.map(() => new Set());
+          edges.forEach((edge) => {
+            links[edge.a].add(edge.b);
+            links[edge.b].add(edge.a);
+          });
+
+          nodes.forEach((node, index) => {
+            node.neighbors = [...links[index]].sort((a, b) => {
+              const angleA = Math.atan2(
+                nodes[a].y - node.y,
+                nodes[a].x - node.x,
+              );
+              const angleB = Math.atan2(
+                nodes[b].y - node.y,
+                nodes[b].x - node.x,
+              );
+              return angleA - angleB;
+            });
+          });
+
+          const orderRandom = mulberry32(0x2f6e2b1);
+          const firingOrder = [];
+          const fired = new Set();
+
+          let nextNeuron = Math.floor(orderRandom() * nodes.length);
+          fired.add(nextNeuron);
+          firingOrder.push(nextNeuron);
+
+          while (firingOrder.length < nodes.length) {
+            const options = nodes[nextNeuron].neighbors.filter(
+              (neighbor) => !fired.has(neighbor),
+            );
+
+            if (options.length) {
+              nextNeuron =
+                options[Math.floor(orderRandom() * options.length)];
+            } else {
+              const frontier = nodes
+                .map((_, index) => index)
+                .filter(
+                  (index) =>
+                    !fired.has(index) &&
+                    nodes[index].neighbors.some((neighbor) =>
+                      fired.has(neighbor),
+                    ),
+                );
+              const remaining = nodes
+                .map((_, index) => index)
+                .filter((index) => !fired.has(index));
+
+              nextNeuron = frontier.length
+                ? frontier[Math.floor(orderRandom() * frontier.length)]
+                : remaining[0];
+            }
+
+            if (nextNeuron === undefined) break;
+            fired.add(nextNeuron);
+            firingOrder.push(nextNeuron);
+          }
+
+          const label = document.getElementById("brain-label");
+          const labelTitle = label
+            ? label.querySelector(".brain-label-title")
+            : null;
+          const labelDate = label
+            ? label.querySelector(".brain-label-date")
+            : null;
+          const pointer = { x: 0, y: 0, inside: false };
+          const labelBox = { width: 0, height: 0 };
+          let hovered = -1;
+
+          const measureLabel = () => {
+            if (!label) return;
+            labelBox.width = label.offsetWidth;
+            labelBox.height = label.offsetHeight;
+          };
+
+          const placeLabel = (position) => {
+            if (!label || !position) return;
+
+            const margin = 9;
+            const half = Math.min(
+              labelBox.width / 2,
+              Math.max(0, (width - margin * 2) / 2),
+            );
+            const x = Math.max(
+              half + margin,
+              Math.min(width - half - margin, position.x),
+            );
+            const above = position.y - labelBox.height - 14 > margin;
+            const top = above ? position.y - 14 : position.y + 16;
+
+            label.style.left = `${x}px`;
+            label.style.top = `${top}px`;
+            label.style.transform = above
+              ? "translate(-50%, -100%)"
+              : "translate(-50%, 0)";
+          };
+
+          const setHover = (index) => {
+            if (index === hovered) return;
+            hovered = index;
+            canvas.style.cursor = index >= 0 ? "pointer" : "";
+
+            if (label) {
+              if (index < 0) {
+                label.classList.remove("is-visible");
+              } else {
+                const node = nodes[index];
+                if (labelTitle) labelTitle.textContent = node.title;
+                if (labelDate) {
+                  if (node.date) {
+                    labelDate.dateTime = node.date;
+                  } else {
+                    labelDate.removeAttribute("datetime");
+                  }
+                  labelDate.textContent = formatDate(node.date);
+                }
+                label.classList.add("is-visible");
+                measureLabel();
+                placeLabel(node.screen);
+              }
+            }
+
+            if (reduced) draw(0, false);
+          };
+
+          const nodeAt = (x, y) => {
+            let found = -1;
+            let bestDistance = (width < 480 ? 26 : 19) ** 2;
+
+            nodes.forEach((node, index) => {
+              const dx = node.screen.x - x;
+              const dy = node.screen.y - y;
+              const distance = dx * dx + dy * dy;
+              if (distance <= bestDistance) {
+                bestDistance = distance;
+                found = index;
+              }
+            });
+
+            return found;
+          };
+
+          const updateHover = () => {
+            if (!pointer.inside) return;
+            setHover(nodeAt(pointer.x, pointer.y));
+          };
+
+          let width = 0;
+          let height = 0;
+          let scale = 1;
+          let offsetX = 0;
+          let offsetY = 0;
+          let raf = 0;
+          let visible = true;
+          let reduced = reducedQuery ? reducedQuery.matches : false;
+
+          const ACTIVATION_LIFE = 1.5;
+          const FLASH_HOLD = 0.9;
+          const TRAVEL_TIME = 0.6;
+          const FIRE_INTERVAL = 1.35;
+          const CYCLE_GAP = 1.8;
+          const cycleSpan = nodes.length * FIRE_INTERVAL + CYCLE_GAP;
+
+          const activationCurve = (elapsed) => {
+            if (elapsed < 0 || elapsed >= ACTIVATION_LIFE) return 0;
+            if (elapsed < 0.14) return elapsed / 0.14;
+            if (elapsed < FLASH_HOLD) return 1;
+            const fade =
+              (elapsed - FLASH_HOLD) / (ACTIVATION_LIFE - FLASH_HOLD);
+            return (1 - fade) ** 2;
+          };
+
+          const layout = () => {
+            const rect = canvas.getBoundingClientRect();
+            width = Math.max(1, rect.width);
+            height = Math.max(1, rect.height);
+
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            canvas.width = Math.round(width * dpr);
+            canvas.height = Math.round(height * dpr);
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+            scale = Math.min((width * 0.94) / W, (height * 0.86) / H);
+            offsetX = (width - W * scale) / 2;
+            offsetY = (height - H * scale) / 2;
+          };
+
+          const hueOf = (node, time) =>
+            (node.hue + node.hueSpeed * time) % 360;
+
+          const hsla = (hue, saturation, lightness, alpha) =>
+            `hsla(${hue.toFixed(1)}, ${saturation}%, ${lightness}%, ${alpha})`;
+
+          const draw = (time, animate) => {
+            ctx.clearRect(0, 0, width, height);
+
+            const glow = ctx.createRadialGradient(
+              width / 2,
+              height / 2,
+              0,
+              width / 2,
+              height / 2,
+              width * 0.34,
+            );
+            glow.addColorStop(0, "rgba(233, 229, 220, 0.025)");
+            glow.addColorStop(1, "rgba(233, 229, 220, 0)");
+            ctx.fillStyle = glow;
+            ctx.fillRect(0, 0, width, height);
+
+            ctx.save();
+            ctx.translate(offsetX, offsetY);
+            ctx.scale(scale, scale);
+            ctx.strokeStyle = "rgba(233, 229, 220, 0.07)";
+            ctx.lineWidth = 0.85 / scale;
+            ctx.stroke(outline);
+            ctx.restore();
+
+            const drift = animate
+              ? Math.max(3.6, Math.min(8, width * 0.013))
+              : 0;
+
+            const positions = nodes.map((node) => {
+              const swayX = animate
+                ? (Math.sin(time * node.drift + node.phase) +
+                    0.45 *
+                      Math.sin(
+                        time * node.drift * 0.47 + node.phase * 1.7,
+                      )) *
+                  drift *
+                  0.62
+                : 0;
+              const swayY = animate
+                ? (Math.cos(time * node.drift * 0.86 + node.phase * 0.8) +
+                    0.35 *
+                      Math.cos(
+                        time * node.drift * 0.39 + node.phase * 2.1,
+                      )) *
+                  drift *
+                  0.52
+                : 0;
+
+              return {
+                x: offsetX + node.x * scale + swayX,
+                y: offsetY + node.y * scale + swayY,
+              };
+            });
+
+            nodes.forEach((node, index) => {
+              node.screen.x = positions[index].x;
+              node.screen.y = positions[index].y;
+            });
+
+            const hasHover = hovered >= 0;
+            const activations = nodes.map(() => 0);
+            const activationElapsed = nodes.map(() => Infinity);
+            const firingEvents = [];
+
+            if (animate) {
+              const currentCycle = Math.floor(time / cycleSpan);
+
+              for (
+                let cycle = currentCycle - 1;
+                cycle <= currentCycle;
+                cycle += 1
+              ) {
+                const cycleStart = cycle * cycleSpan;
+                const reverse = Math.abs(cycle) % 2 === 1;
+
+                for (let rank = 0; rank < firingOrder.length; rank += 1) {
+                  const elapsed =
+                    time - cycleStart - rank * FIRE_INTERVAL;
+                  const intensity = activationCurve(elapsed);
+
+                  if (intensity <= 0) continue;
+
+                  const nodeIndex =
+                    firingOrder[
+                      reverse ? firingOrder.length - 1 - rank : rank
+                    ];
+
+                  if (intensity > activations[nodeIndex]) {
+                    activations[nodeIndex] = intensity;
+                    activationElapsed[nodeIndex] = elapsed;
+                  }
+
+                  firingEvents.push({ index: nodeIndex, elapsed });
+                }
+              }
+            }
+
+            edges.forEach((edge) => {
+              const a = positions[edge.a];
+              const b = positions[edge.b];
+              const related = hovered === edge.a || hovered === edge.b;
+              const dim = hasHover && !related ? 0.3 : 1;
+              const strength = related
+                ? 0.56
+                : edge.weight > 0.8
+                  ? 0.15
+                  : 0.09;
+              const saturation = related ? 70 : 52;
+              const lightness = related ? 78 : 66;
+              const gradient = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
+
+              gradient.addColorStop(
+                0,
+                hsla(
+                  hueOf(nodes[edge.a], time),
+                  saturation,
+                  lightness,
+                  strength * dim,
+                ),
+              );
+              gradient.addColorStop(
+                1,
+                hsla(
+                  hueOf(nodes[edge.b], time),
+                  saturation,
+                  lightness,
+                  strength * dim,
+                ),
+              );
+
+              ctx.beginPath();
+              ctx.moveTo(a.x, a.y);
+              ctx.lineTo(b.x, b.y);
+              ctx.strokeStyle = gradient;
+              ctx.lineWidth = related ? 1.05 : 0.6;
+              ctx.stroke();
+            });
+
+            firingEvents.forEach((event) => {
+              const node = nodes[event.index];
+              const source = positions[event.index];
+
+              node.neighbors.forEach((neighborIndex, order) => {
+                const stagger =
+                  node.neighbors.length > 1
+                    ? (order / (node.neighbors.length - 1)) * 0.28
+                    : 0;
+                const elapsed = event.elapsed - stagger;
+                const flash = activationCurve(elapsed);
+
+                if (flash <= 0) return;
+
+                const target = positions[neighborIndex];
+                const related =
+                  !hasHover ||
+                  hovered === event.index ||
+                  hovered === neighborIndex;
+                const dim = related ? 1 : 0.3;
+                const hue = hueOf(node, time);
+                const targetHue = hueOf(nodes[neighborIndex], time);
+                const travel = Math.min(
+                  1,
+                  Math.max(0, elapsed / TRAVEL_TIME),
+                );
+                const eased = 1 - (1 - travel) ** 3;
+                const headX =
+                  source.x + (target.x - source.x) * eased;
+                const headY =
+                  source.y + (target.y - source.y) * eased;
+                const edgeGradient = ctx.createLinearGradient(
+                  source.x,
+                  source.y,
+                  target.x,
+                  target.y,
+                );
+
+                edgeGradient.addColorStop(
+                  0,
+                  hsla(hue, 84, 78, 0.55 * flash * dim),
+                );
+                edgeGradient.addColorStop(
+                  1,
+                  hsla(targetHue, 84, 80, 0.55 * flash * dim),
+                );
+
+                ctx.save();
+                ctx.globalAlpha = 0.35;
+                ctx.beginPath();
+                ctx.moveTo(source.x, source.y);
+                ctx.lineTo(target.x, target.y);
+                ctx.strokeStyle = edgeGradient;
+                ctx.lineWidth = 4.5;
+                ctx.stroke();
+                ctx.restore();
+
+                ctx.beginPath();
+                ctx.moveTo(source.x, source.y);
+                ctx.lineTo(target.x, target.y);
+                ctx.strokeStyle = edgeGradient;
+                ctx.lineWidth = 1.35;
+                ctx.stroke();
+
+                const trailGradient = ctx.createLinearGradient(
+                  source.x,
+                  source.y,
+                  headX,
+                  headY,
+                );
+
+                trailGradient.addColorStop(
+                  0,
+                  hsla(hue, 86, 82, 0.75 * flash * dim),
+                );
+                trailGradient.addColorStop(
+                  1,
+                  hsla(targetHue, 88, 86, 0.9 * flash * dim),
+                );
+
+                ctx.beginPath();
+                ctx.moveTo(source.x, source.y);
+                ctx.lineTo(headX, headY);
+                ctx.strokeStyle = trailGradient;
+                ctx.lineWidth = 1.8;
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.arc(headX, headY, 8, 0, Math.PI * 2);
+                ctx.fillStyle = hsla(
+                  targetHue,
+                  80,
+                  80,
+                  0.16 * flash * dim,
+                );
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.arc(headX, headY, 2.1, 0, Math.PI * 2);
+                ctx.fillStyle = hsla(
+                  targetHue,
+                  76,
+                  96,
+                  0.95 * flash * dim,
+                );
+                ctx.fill();
+              });
+            });
+
+            nodes.forEach((node, index) => {
+              const position = positions[index];
+              const hue = hueOf(node, time);
+              const related =
+                !hasHover || hovered === index || links[hovered].has(index);
+              const dim = related ? 1 : 0.34;
+              const isHovered = hovered === index;
+              const activation = activations[index];
+              const elapsed = activationElapsed[index];
+              const twinkle = animate
+                ? 0.86 + Math.sin(time * 0.42 + node.phase) * 0.14
+                : 1;
+              const alpha =
+                Math.min(
+                  1,
+                  node.alpha * twinkle +
+                    activation * 0.4 +
+                    (isHovered ? 0.16 : 0),
+                ) * dim;
+
+              if (activation > 0.01 || isHovered) {
+                const bloomRadius =
+                  9 +
+                  node.glow * 4 +
+                  activation * 24 +
+                  (isHovered ? 6 : 0);
+                const bloom = ctx.createRadialGradient(
+                  position.x,
+                  position.y,
+                  0,
+                  position.x,
+                  position.y,
+                  bloomRadius,
+                );
+
+                bloom.addColorStop(
+                  0,
+                  hsla(
+                    hue,
+                    86,
+                    82,
+                    (0.14 +
+                      node.glow * 0.04 +
+                      activation * 0.3 +
+                      (isHovered ? 0.06 : 0)) *
+                      dim,
+                  ),
+                );
+                bloom.addColorStop(
+                  0.45,
+                  hsla(
+                    hue,
+                    86,
+                    74,
+                    (0.03 +
+                      activation * 0.1 +
+                      (isHovered ? 0.02 : 0)) *
+                      dim,
+                  ),
+                );
+                bloom.addColorStop(1, hsla(hue, 86, 72, 0));
+                ctx.fillStyle = bloom;
+                ctx.beginPath();
+                ctx.arc(
+                  position.x,
+                  position.y,
+                  bloomRadius,
+                  0,
+                  Math.PI * 2,
+                );
+                ctx.fill();
+              } else {
+                ctx.beginPath();
+                ctx.arc(
+                  position.x,
+                  position.y,
+                  5 + node.glow * 4,
+                  0,
+                  Math.PI * 2,
+                );
+                ctx.fillStyle = hsla(
+                  hue,
+                  68,
+                  74,
+                  (0.045 + node.glow * 0.045) * dim,
+                );
+                ctx.fill();
+              }
+
+              if (activation > 0.01 && elapsed < 1.5) {
+                const ringProgress = Math.min(1, elapsed / 1.5);
+                const ringRadius =
+                  node.radius + 4 + ringProgress * 23;
+                const ringAlpha =
+                  (1 - ringProgress) ** 1.3 * 0.65 * dim;
+
+                ctx.beginPath();
+                ctx.arc(
+                  position.x,
+                  position.y,
+                  ringRadius,
+                  0,
+                  Math.PI * 2,
+                );
+                ctx.strokeStyle = hsla(
+                  hue,
+                  82,
+                  80,
+                  ringAlpha * 0.4,
+                );
+                ctx.lineWidth = 3.5;
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.arc(
+                  position.x,
+                  position.y,
+                  ringRadius,
+                  0,
+                  Math.PI * 2,
+                );
+                ctx.strokeStyle = hsla(hue, 84, 88, ringAlpha);
+                ctx.lineWidth = 1.1;
+                ctx.stroke();
+              }
+
+              ctx.beginPath();
+              ctx.arc(
+                position.x,
+                position.y,
+                node.radius +
+                  activation * 3.4 +
+                  (isHovered ? 0.8 : 0),
+                0,
+                Math.PI * 2,
+              );
+              ctx.fillStyle = hsla(
+                hue,
+                isHovered ? 76 : 64 + activation * 16,
+                Math.min(94, (isHovered ? 90 : 80) + activation * 12),
+                alpha,
+              );
+              ctx.fill();
+
+              if (isHovered) {
+                ctx.beginPath();
+                ctx.arc(
+                  position.x,
+                  position.y,
+                  node.radius + 5.5,
+                  0,
+                  Math.PI * 2,
+                );
+                ctx.strokeStyle = hsla(hue, 72, 84, 0.4);
+                ctx.lineWidth = 0.8;
+                ctx.stroke();
+              }
+            });
+
+            if (hovered >= 0) placeLabel(positions[hovered]);
+          };
+
+          const frame = (now) => {
+            raf = 0;
+            if (!visible || reduced || document.hidden) return;
+            draw(now / 1000, true);
+            raf = window.requestAnimationFrame(frame);
+          };
+
+          const start = () => {
+            if (raf || reduced || !visible || document.hidden) return;
+            raf = window.requestAnimationFrame(frame);
+          };
+
+          const resize = () => {
+            layout();
+            if (hovered >= 0) measureLabel();
+            if (reduced) {
+              draw(0, false);
+            } else if (hovered >= 0) {
+              placeLabel(nodes[hovered].screen);
+            }
+          };
+
+          layout();
+          draw(performance.now() / 1000, !reduced);
+
+          if (!reduced) start();
+
+          canvas.addEventListener("pointermove", (event) => {
+            if (
+              event.pointerType &&
+              event.pointerType !== "mouse" &&
+              event.pointerType !== "pen"
+            ) {
+              return;
+            }
+
+            const rect = canvas.getBoundingClientRect();
+            pointer.x = event.clientX - rect.left;
+            pointer.y = event.clientY - rect.top;
+            pointer.inside = true;
+            updateHover();
+          });
+
+          const clearHover = () => {
+            pointer.inside = false;
+            setHover(-1);
+          };
+
+          canvas.addEventListener("pointerleave", clearHover);
+          canvas.addEventListener("pointercancel", clearHover);
+
+          canvas.addEventListener("click", (event) => {
+            const rect = canvas.getBoundingClientRect();
+            const index = nodeAt(
+              event.clientX - rect.left,
+              event.clientY - rect.top,
+            );
+
+            if (index < 0) return;
+
+            const node = nodes[index];
+            openEssay(node.thought, node.trigger || null);
+          });
+
+          if (typeof ResizeObserver === "function") {
+            new ResizeObserver(resize).observe(canvas);
+          } else {
+            window.addEventListener("resize", resize);
+          }
+
+          if (typeof IntersectionObserver === "function") {
+            new IntersectionObserver(
+              (entries) => {
+                visible = entries[0].isIntersecting;
+                if (visible) start();
+              },
+              { threshold: 0 },
+            ).observe(canvas);
+          }
+
+          document.addEventListener("visibilitychange", () => {
+            if (!document.hidden) {
+              start();
+            } else if (raf) {
+              window.cancelAnimationFrame(raf);
+              raf = 0;
+            }
+          });
+
+          if (reducedQuery) {
+            const onMotionChange = (event) => {
+              reduced = event.matches;
+              if (reduced) {
+                if (raf) {
+                  window.cancelAnimationFrame(raf);
+                  raf = 0;
+                }
+                draw(0, false);
+              } else {
+                start();
+              }
+            };
+
+            if (typeof reducedQuery.addEventListener === "function") {
+              reducedQuery.addEventListener("change", onMotionChange);
+            } else if (typeof reducedQuery.addListener === "function") {
+              reducedQuery.addListener(onMotionChange);
+            }
+          }
+        };
+
+        initBrain();
       });
     </script>
 
@@ -338,6 +1264,14 @@
     </header>
 
     <main class="chamber">
+      <div class="brain-view" aria-hidden="true">
+        <canvas id="brain-canvas"></canvas>
+        <div class="brain-label" id="brain-label">
+          <span class="brain-label-title"></span>
+          <time class="brain-label-date"></time>
+        </div>
+      </div>
+
       <aside class="archive" aria-labelledby="archive-title">
         <h2 class="archive-title" id="archive-title">Thought Archive</h2>
         <ul
