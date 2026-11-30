@@ -18,6 +18,11 @@
     <script>
       const thoughts = [
         {
+          title: "peace is your leverage",
+          date: "2026-11-30",
+          essay: "",
+        },
+        {
           title: "specialization over generalization",
           date: "2026-11-30",
           essay: "",
@@ -384,7 +389,8 @@
             seed |= 0;
             seed = (seed + 0x6d2b79f5) | 0;
             let value = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-            value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
+            value =
+              (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
             return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
           };
 
@@ -460,8 +466,7 @@
 
           const nodes = sortedThoughts.map((thought, index) => {
             const position = ordered[index % ordered.length];
-            const recency =
-              1 - index / Math.max(1, sortedThoughts.length - 1);
+            const recency = 1 - index / Math.max(1, sortedThoughts.length - 1);
             const hash = hashString(thought.title);
             const row = rows.find((entry) => entry.thought === thought);
 
@@ -494,8 +499,7 @@
             edges.push({ a, b, weight });
           };
 
-          const distanceBetween = (a, b) =>
-            (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
+          const distanceBetween = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
 
           const inTree = new Set([0]);
 
@@ -571,8 +575,7 @@
             );
 
             if (options.length) {
-              nextNeuron =
-                options[Math.floor(orderRandom() * options.length)];
+              nextNeuron = options[Math.floor(orderRandom() * options.length)];
             } else {
               const frontier = nodes
                 .map((_, index) => index)
@@ -726,8 +729,7 @@
             offsetY = (height - H * scale) / 2;
           };
 
-          const hueOf = (node, time) =>
-            (node.hue + node.hueSpeed * time) % 360;
+          const hueOf = (node, time) => (node.hue + node.hueSpeed * time) % 360;
 
           const hsla = (hue, saturation, lightness, alpha) =>
             `hsla(${hue.toFixed(1)}, ${saturation}%, ${lightness}%, ${alpha})`;
@@ -764,18 +766,14 @@
               const swayX = animate
                 ? (Math.sin(time * node.drift + node.phase) +
                     0.45 *
-                      Math.sin(
-                        time * node.drift * 0.47 + node.phase * 1.7,
-                      )) *
+                      Math.sin(time * node.drift * 0.47 + node.phase * 1.7)) *
                   drift *
                   0.62
                 : 0;
               const swayY = animate
                 ? (Math.cos(time * node.drift * 0.86 + node.phase * 0.8) +
                     0.35 *
-                      Math.cos(
-                        time * node.drift * 0.39 + node.phase * 2.1,
-                      )) *
+                      Math.cos(time * node.drift * 0.39 + node.phase * 2.1)) *
                   drift *
                   0.52
                 : 0;
@@ -808,16 +806,13 @@
                 const reverse = Math.abs(cycle) % 2 === 1;
 
                 for (let rank = 0; rank < firingOrder.length; rank += 1) {
-                  const elapsed =
-                    time - cycleStart - rank * FIRE_INTERVAL;
+                  const elapsed = time - cycleStart - rank * FIRE_INTERVAL;
                   const intensity = activationCurve(elapsed);
 
                   if (intensity <= 0) continue;
 
                   const nodeIndex =
-                    firingOrder[
-                      reverse ? firingOrder.length - 1 - rank : rank
-                    ];
+                    firingOrder[reverse ? firingOrder.length - 1 - rank : rank];
 
                   if (intensity > activations[nodeIndex]) {
                     activations[nodeIndex] = intensity;
@@ -834,11 +829,7 @@
               const b = positions[edge.b];
               const related = hovered === edge.a || hovered === edge.b;
               const dim = hasHover && !related ? 0.3 : 1;
-              const strength = related
-                ? 0.56
-                : edge.weight > 0.8
-                  ? 0.15
-                  : 0.09;
+              const strength = related ? 0.56 : edge.weight > 0.8 ? 0.15 : 0.09;
               const saturation = related ? 70 : 52;
               const lightness = related ? 78 : 66;
               const gradient = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
@@ -892,15 +883,10 @@
                 const dim = related ? 1 : 0.3;
                 const hue = hueOf(node, time);
                 const targetHue = hueOf(nodes[neighborIndex], time);
-                const travel = Math.min(
-                  1,
-                  Math.max(0, elapsed / TRAVEL_TIME),
-                );
+                const travel = Math.min(1, Math.max(0, elapsed / TRAVEL_TIME));
                 const eased = 1 - (1 - travel) ** 3;
-                const headX =
-                  source.x + (target.x - source.x) * eased;
-                const headY =
-                  source.y + (target.y - source.y) * eased;
+                const headX = source.x + (target.x - source.x) * eased;
+                const headY = source.y + (target.y - source.y) * eased;
                 const edgeGradient = ctx.createLinearGradient(
                   source.x,
                   source.y,
@@ -959,22 +945,12 @@
 
                 ctx.beginPath();
                 ctx.arc(headX, headY, 8, 0, Math.PI * 2);
-                ctx.fillStyle = hsla(
-                  targetHue,
-                  80,
-                  80,
-                  0.16 * flash * dim,
-                );
+                ctx.fillStyle = hsla(targetHue, 80, 80, 0.16 * flash * dim);
                 ctx.fill();
 
                 ctx.beginPath();
                 ctx.arc(headX, headY, 2.1, 0, Math.PI * 2);
-                ctx.fillStyle = hsla(
-                  targetHue,
-                  76,
-                  96,
-                  0.95 * flash * dim,
-                );
+                ctx.fillStyle = hsla(targetHue, 76, 96, 0.95 * flash * dim);
                 ctx.fill();
               });
             });
@@ -1001,10 +977,7 @@
 
               if (activation > 0.01 || isHovered) {
                 const bloomRadius =
-                  9 +
-                  node.glow * 4 +
-                  activation * 24 +
-                  (isHovered ? 6 : 0);
+                  9 + node.glow * 4 + activation * 24 + (isHovered ? 6 : 0);
                 const bloom = ctx.createRadialGradient(
                   position.x,
                   position.y,
@@ -1033,22 +1006,13 @@
                     hue,
                     86,
                     74,
-                    (0.03 +
-                      activation * 0.1 +
-                      (isHovered ? 0.02 : 0)) *
-                      dim,
+                    (0.03 + activation * 0.1 + (isHovered ? 0.02 : 0)) * dim,
                   ),
                 );
                 bloom.addColorStop(1, hsla(hue, 86, 72, 0));
                 ctx.fillStyle = bloom;
                 ctx.beginPath();
-                ctx.arc(
-                  position.x,
-                  position.y,
-                  bloomRadius,
-                  0,
-                  Math.PI * 2,
-                );
+                ctx.arc(position.x, position.y, bloomRadius, 0, Math.PI * 2);
                 ctx.fill();
               } else {
                 ctx.beginPath();
@@ -1070,36 +1034,17 @@
 
               if (activation > 0.01 && elapsed < 1.5) {
                 const ringProgress = Math.min(1, elapsed / 1.5);
-                const ringRadius =
-                  node.radius + 4 + ringProgress * 23;
-                const ringAlpha =
-                  (1 - ringProgress) ** 1.3 * 0.65 * dim;
+                const ringRadius = node.radius + 4 + ringProgress * 23;
+                const ringAlpha = (1 - ringProgress) ** 1.3 * 0.65 * dim;
 
                 ctx.beginPath();
-                ctx.arc(
-                  position.x,
-                  position.y,
-                  ringRadius,
-                  0,
-                  Math.PI * 2,
-                );
-                ctx.strokeStyle = hsla(
-                  hue,
-                  82,
-                  80,
-                  ringAlpha * 0.4,
-                );
+                ctx.arc(position.x, position.y, ringRadius, 0, Math.PI * 2);
+                ctx.strokeStyle = hsla(hue, 82, 80, ringAlpha * 0.4);
                 ctx.lineWidth = 3.5;
                 ctx.stroke();
 
                 ctx.beginPath();
-                ctx.arc(
-                  position.x,
-                  position.y,
-                  ringRadius,
-                  0,
-                  Math.PI * 2,
-                );
+                ctx.arc(position.x, position.y, ringRadius, 0, Math.PI * 2);
                 ctx.strokeStyle = hsla(hue, 84, 88, ringAlpha);
                 ctx.lineWidth = 1.1;
                 ctx.stroke();
@@ -1109,9 +1054,7 @@
               ctx.arc(
                 position.x,
                 position.y,
-                node.radius +
-                  activation * 3.4 +
-                  (isHovered ? 0.8 : 0),
+                node.radius + activation * 3.4 + (isHovered ? 0.8 : 0),
                 0,
                 Math.PI * 2,
               );
