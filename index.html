@@ -29,6 +29,21 @@
     <script>
       const thoughts = [
         {
+          title: "self-referential thought",
+          date: "2026-12-11",
+          essay: [
+            "Self-referential thought can be understood as a psychological mechanism contingent on active conceptual self-reference.",
+            "The self-referential process is divided into strata of a recursive nature that are built upon one another:",
+            "1. I'm doing X (ego and identity stratum)",
+            "2. Why am I doing X? (guilt, regret, and doubt stratum)",
+            "3. Why am I questioning doing X? (skepticism stratum)",
+            "4. ...",
+            "Based on observations, some human primates seldom proceed beyond the second layer, which, theoretically, may interfere with their ability to conduct an accurate analysis of their own thought processes.",
+            "The reduction of the first two levels of thought has significantly contributed to freeing up substantial amounts of energy, time, and attention.",
+            "The minimization of the third level may have contributed to a decrease in rumination, but might have also decreased the degree of critical thought.",
+          ],
+        },
+        {
           title: "society and ego",
           date: "2026-12-06",
           essay: [
@@ -396,21 +411,21 @@
           const H = 540;
 
           const outline = new Path2D(`
-            M 78 276
-            C 62 218 92 151 158 107
-            C 232 58 349 42 467 51
-            C 591 61 705 96 793 158
-            C 861 207 906 266 910 320
-            C 913 350 896 369 871 372
-            C 883 400 881 431 860 454
-            C 832 484 787 488 755 467
-            C 728 449 718 419 719 391
-            C 674 414 619 427 558 427
-            C 489 427 418 410 356 384
-            C 291 357 233 336 177 326
-            C 130 317 92 303 78 276
-            Z
-          `);
+                  M 78 276
+                  C 62 218 92 151 158 107
+                  C 232 58 349 42 467 51
+                  C 591 61 705 96 793 158
+                  C 861 207 906 266 910 320
+                  C 913 350 896 369 871 372
+                  C 883 400 881 431 860 454
+                  C 832 484 787 488 755 467
+                  C 728 449 718 419 719 391
+                  C 674 414 619 427 558 427
+                  C 489 427 418 410 356 384
+                  C 291 357 233 336 177 326
+                  C 130 317 92 303 78 276
+                  Z
+                `);
 
           const mulberry32 = (seed) => () => {
             seed |= 0;
